@@ -1,28 +1,70 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
+import { Button } from '../components/common/Button';
 import { pipelineService } from '../services/pipelineService';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Cell } from 'recharts';
-import { Clock, AlertTriangle, Activity } from 'lucide-react';
+import { Clock, AlertTriangle, Activity, AlertCircle, RefreshCw } from 'lucide-react';
 
 export default function StageAnalytics() {
   const [metrics, setMetrics] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadAnalytics = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await pipelineService.getAnalyticsStages();
+      setMetrics(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load stage analytics.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    pipelineService.getStageMetrics().then(data => {
-      setMetrics(data);
-      setLoading(false);
-    });
-  }, []);
+    loadAnalytics();
+  }, [loadAnalytics]);
 
   if (loading) {
     return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600"></div></div>;
   }
 
-  const slowestStage = metrics.reduce((prev, current) => (prev.avgDuration > current.avgDuration) ? prev : current);
-  const highestFailure = metrics.reduce((prev, current) => (prev.failureRate > current.failureRate) ? prev : current);
-  const totalAvgDuration = metrics.reduce((acc, curr) => acc + curr.avgDuration, 0);
+  if (error) {
+    return (
+      <div className="p-6 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-red-700">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Unable to load stage analytics</p>
+            <p className="text-sm">{error}</p>
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadAnalytics}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  if (metrics.length === 0) {
+    return (
+      <Card>
+        <CardContent className="p-12 text-center text-slate-500">
+          <Activity className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-lg font-medium text-slate-900 mb-1">No stage analytics available</h3>
+          <p className="text-sm">Record pipeline runs with stage durations to view analytics here.</p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const slowestStage = metrics.reduce((prev, current) => (prev.avgDuration > current.avgDuration ? prev : current), metrics[0]);
+  const highestFailure = metrics.reduce((prev, current) => (prev.failureRate > current.failureRate ? prev : current), metrics[0]);
+  const totalAvgDuration = Math.round(metrics.reduce((acc, curr) => acc + curr.avgDuration, 0));
+  const bottleneckPct = totalAvgDuration > 0 ? Math.round((slowestStage.avgDuration / totalAvgDuration) * 100) : 0;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -65,7 +107,7 @@ export default function StageAnalytics() {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                 <XAxis dataKey="name" stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} angle={-45} textAnchor="end" />
                 <YAxis stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                <RechartsTooltip cursor={{fill: '#f8fafc'}} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                <RechartsTooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
                 <Bar dataKey="avgDuration" name="Duration (s)" radius={[4, 4, 0, 0]}>
                   {metrics.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.name === slowestStage.name ? '#f59e0b' : '#8b5cf6'} />
@@ -84,7 +126,7 @@ export default function StageAnalytics() {
                 <AlertTriangle className="w-5 h-5" /> {slowestStage.name} is the primary bottleneck
               </h4>
               <p className="text-sm text-amber-700 leading-relaxed">
-                The <strong>{slowestStage.name}</strong> stage accounts for {Math.round((slowestStage.avgDuration / totalAvgDuration) * 100)}% of the total pipeline execution time. 
+                The <strong>{slowestStage.name}</strong> stage accounts for {bottleneckPct}% of the total pipeline execution time. 
                 Optimization efforts focused here will yield the highest return on investment.
               </p>
             </div>

@@ -1,60 +1,100 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { pipelineService } from '../services/pipelineService';
-import { Activity, CheckCircle, Clock, XCircle, ArrowRight, Zap } from 'lucide-react';
+import { Activity, CheckCircle, Clock, XCircle, ArrowRight, Zap, AlertCircle, RefreshCw } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from 'recharts';
 import { format } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../utils/utils';
 
 export default function Overview() {
-  const [runs, setRuns] = useState([]);
+  const [stats, setStats] = useState({
+    total_runs: 0,
+    completed_runs: 0,
+    success_runs: 0,
+    failed_runs: 0,
+    cancelled_runs: 0,
+    running_runs: 0,
+    success_rate: 0,
+    avg_duration: 0,
+  });
+  const [recentRuns, setRecentRuns] = useState([]);
   const [trendData, setTrendData] = useState([]);
   const [stageMetrics, setStageMetrics] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  useEffect(() => {
-    Promise.all([
-      pipelineService.getRuns(),
-      pipelineService.getTrendData(),
-      pipelineService.getStageMetrics(),
-      pipelineService.getRecommendations()
-    ]).then(([runsData, trend, metrics, recs]) => {
-      setRuns(runsData);
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [statsData, trend, metrics, recent, recs] = await Promise.all([
+        pipelineService.getDashboardStats(),
+        pipelineService.getTrendData(),
+        pipelineService.getStageMetrics(),
+        pipelineService.getRecentRuns(5),
+        pipelineService.getRecommendations(),
+      ]);
+      setStats(statsData);
       setTrendData(trend);
       setStageMetrics(metrics);
+      setRecentRuns(recent);
       setRecommendations(recs.filter(r => !r.reviewed).slice(0, 2));
+    } catch (err) {
+      setError(err.message || 'Failed to load dashboard data from backend.');
+    } finally {
       setLoading(false);
-    });
+    }
   }, []);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   if (loading) {
     return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600"></div></div>;
   }
 
-  const successRuns = runs.filter(r => r.status === 'success').length;
-  const failedRuns = runs.filter(r => r.status === 'failed').length;
-  const avgDuration = Math.round(runs.reduce((acc, curr) => acc + curr.duration, 0) / runs.length);
-  const successRate = Math.round((successRuns / runs.length) * 100);
+  if (error) {
+    return (
+      <div className="p-6 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-red-700">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Unable to load dashboard</p>
+            <p className="text-sm">{error}</p>
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadDashboard}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
 
   const statusData = [
-    { name: 'Success', value: successRuns, color: '#22c55e' },
-    { name: 'Failed', value: failedRuns, color: '#ef4444' },
-    { name: 'Cancelled', value: runs.length - successRuns - failedRuns, color: '#94a3b8' }
+    { name: 'Success', value: stats.success_runs || 0, color: '#22c55e' },
+    { name: 'Failed', value: stats.failed_runs || 0, color: '#ef4444' },
+    { name: 'Cancelled', value: stats.cancelled_runs || 0, color: '#94a3b8' },
   ];
+  if ((stats.running_runs || 0) > 0) {
+    statusData.push({ name: 'Running', value: stats.running_runs, color: '#3b82f6' });
+  }
+
+  const hasStatusData = statusData.some(item => item.value > 0);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
       {/* Metrics Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <MetricCard title="Total Pipeline Runs" value={runs.length} icon={Activity} trend="+12% from last week" />
-        <MetricCard title="Success Rate" value={`${successRate}%`} icon={CheckCircle} trend="+2.4% from last week" trendPositive />
-        <MetricCard title="Avg. Duration" value={`${avgDuration}s`} icon={Clock} trend="-15s from last week" trendPositive />
-        <MetricCard title="Failed Runs" value={failedRuns} icon={XCircle} trend="-3 from last week" trendPositive />
+        <MetricCard title="Total Pipeline Runs" value={stats.total_runs} icon={Activity} trend={`${stats.completed_runs} completed runs`} />
+        <MetricCard title="Success Rate" value={`${Math.round(stats.success_rate)}%`} icon={CheckCircle} trend={`${stats.success_runs} successful runs`} trendPositive={stats.success_rate >= 70} />
+        <MetricCard title="Avg. Duration" value={`${Math.round(stats.avg_duration)}s`} icon={Clock} trend="Across stored pipeline runs" trendPositive />
+        <MetricCard title="Failed Runs" value={stats.failed_runs} icon={XCircle} trend={`${stats.cancelled_runs} cancelled runs`} trendPositive={stats.failed_runs === 0} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -62,17 +102,23 @@ export default function Overview() {
         <Card className="lg:col-span-2">
           <CardHeader title="Pipeline Duration Trends" subtitle="Baseline vs Optimized execution times" />
           <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trendData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="date" stroke="#64748b" fontSize={12} tickLine={false} />
-                <YAxis stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                <RechartsTooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                <Legend />
-                <Line type="monotone" dataKey="baseline" name="Baseline (s)" stroke="#94a3b8" strokeWidth={2} dot={{ r: 4 }} />
-                <Line type="monotone" dataKey="optimized" name="Optimized (s)" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-              </LineChart>
-            </ResponsiveContainer>
+            {trendData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={trendData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                  <XAxis dataKey="date" stroke="#64748b" fontSize={12} tickLine={false} />
+                  <YAxis stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
+                  <RechartsTooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                  <Legend />
+                  <Line type="monotone" dataKey="baseline" name="Baseline (s)" stroke="#94a3b8" strokeWidth={2} dot={{ r: 4 }} />
+                  <Line type="monotone" dataKey="optimized" name="Optimized (s)" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex items-center justify-center h-full text-sm text-slate-500">
+                No trend data available yet.
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -80,17 +126,21 @@ export default function Overview() {
         <Card>
           <CardHeader title="Pipeline Status" subtitle="Overall execution success rate" />
           <CardContent className="h-80 flex flex-col items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={statusData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                  {statusData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <RechartsTooltip />
-                <Legend verticalAlign="bottom" height={36} />
-              </PieChart>
-            </ResponsiveContainer>
+            {hasStatusData ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={statusData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                    {statusData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <RechartsTooltip />
+                  <Legend verticalAlign="bottom" height={36} />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="text-sm text-slate-500">No pipeline runs recorded yet.</div>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -100,15 +150,21 @@ export default function Overview() {
         <Card className="lg:col-span-2">
           <CardHeader title="Average Stage Duration" subtitle="Time spent in each pipeline stage" />
           <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stageMetrics} margin={{ top: 20, right: 30, left: 20, bottom: 5 }} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                <XAxis type="number" stroke="#64748b" fontSize={12} />
-                <YAxis dataKey="name" type="category" width={120} stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                <RechartsTooltip cursor={{fill: '#f8fafc'}} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                <Bar dataKey="avgDuration" name="Duration (s)" fill="#3b82f6" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {stageMetrics.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stageMetrics} margin={{ top: 20, right: 30, left: 20, bottom: 5 }} layout="vertical">
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                  <XAxis type="number" stroke="#64748b" fontSize={12} />
+                  <YAxis dataKey="name" type="category" width={120} stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
+                  <RechartsTooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                  <Bar dataKey="avgDuration" name="Duration (s)" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex items-center justify-center h-full text-sm text-slate-500">
+                No stage metrics available yet.
+              </div>
+            )}
           </CardContent>
         </Card>
 
@@ -124,7 +180,7 @@ export default function Overview() {
               <div key={rec.id} className="p-4 rounded-lg border border-violet-100 bg-violet-50/50">
                 <div className="flex justify-between items-start mb-2">
                   <h4 className="font-medium text-slate-800 text-sm">{rec.title}</h4>
-                  <Badge variant="warning">{rec.priority}</Badge>
+                  <Badge variant={rec.priority === 'Critical' ? 'error' : 'warning'}>{rec.priority}</Badge>
                 </div>
                 <p className="text-xs text-slate-600 mb-3">{rec.problem}</p>
                 <div className="flex items-center text-xs font-medium text-violet-700">
@@ -160,7 +216,7 @@ export default function Overview() {
               </tr>
             </thead>
             <tbody>
-              {runs.slice(0, 5).map((run) => (
+              {recentRuns.map((run) => (
                 <tr key={run.id} className="bg-white border-b border-slate-100 hover:bg-slate-50 transition-colors">
                   <td className="px-6 py-4 font-medium text-slate-900">{run.id}</td>
                   <td className="px-6 py-4">{run.workflowName}</td>
@@ -183,6 +239,13 @@ export default function Overview() {
                   </td>
                 </tr>
               ))}
+              {recentRuns.length === 0 && (
+                <tr>
+                  <td colSpan="7" className="px-6 py-8 text-center text-slate-500">
+                    No pipeline runs found in database.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -219,7 +282,9 @@ export function StatusBadge({ status }) {
     success: { variant: 'success', label: 'Success' },
     failed: { variant: 'error', label: 'Failed' },
     cancelled: { variant: 'neutral', label: 'Cancelled' },
+    running: { variant: 'info', label: 'Running' },
+    skipped: { variant: 'neutral', label: 'Skipped' },
   };
-  const config = map[status] || map.neutral;
+  const config = map[status] || { variant: 'neutral', label: status || 'Unknown' };
   return <Badge variant={config.variant}>{config.label}</Badge>;
 }

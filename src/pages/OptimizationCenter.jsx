@@ -1,24 +1,50 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import { pipelineService } from '../services/pipelineService';
-import { Zap, CheckCircle, Info, ArrowRight } from 'lucide-react';
+import { Zap, CheckCircle, Info, ArrowRight, AlertCircle, RefreshCw, X } from 'lucide-react';
 
 export default function OptimizationCenter() {
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [updatingId, setUpdatingId] = useState(null);
+  const [selectedRec, setSelectedRec] = useState(null);
   const [filter, setFilter] = useState('all');
 
-  useEffect(() => {
-    pipelineService.getRecommendations().then(data => {
+  const loadRecommendations = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await pipelineService.getRecommendations();
       setRecommendations(data);
+    } catch (err) {
+      setError(err.message || 'Failed to load optimization recommendations.');
+    } finally {
       setLoading(false);
-    });
+    }
   }, []);
 
-  const markAsReviewed = (id) => {
-    setRecommendations(prev => prev.map(rec => rec.id === id ? { ...rec, reviewed: true } : rec));
+  useEffect(() => {
+    loadRecommendations();
+  }, [loadRecommendations]);
+
+  const markAsReviewed = async (id) => {
+    setActionError('');
+    setUpdatingId(id);
+    try {
+      const updated = await pipelineService.updateRecommendation(id, { reviewed: true });
+      setRecommendations(prev => prev.map(rec => (rec.id === id ? updated : rec)));
+      if (selectedRec && selectedRec.id === id) {
+        setSelectedRec(updated);
+      }
+    } catch (err) {
+      setActionError(err.message || 'Failed to update recommendation.');
+    } finally {
+      setUpdatingId(null);
+    }
   };
 
   const filteredRecs = recommendations.filter(rec => {
@@ -29,6 +55,23 @@ export default function OptimizationCenter() {
 
   if (loading) {
     return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600"></div></div>;
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 text-red-700">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Unable to load optimization recommendations</p>
+            <p className="text-sm">{error}</p>
+          </div>
+        </div>
+        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadRecommendations}>
+          Retry
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -53,6 +96,13 @@ export default function OptimizationCenter() {
           >Reviewed</button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {actionError}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
@@ -94,10 +144,17 @@ export default function OptimizationCenter() {
                     Benefit: {rec.benefit}
                   </div>
                   <div className="flex gap-2">
-                    <Button variant="ghost" size="sm">View Details <ArrowRight className="w-4 h-4 ml-1" /></Button>
+                    <Button variant="ghost" size="sm" onClick={() => setSelectedRec(rec)}>
+                      View Details <ArrowRight className="w-4 h-4 ml-1" />
+                    </Button>
                     {!rec.reviewed && (
-                      <Button variant="primary" size="sm" onClick={() => markAsReviewed(rec.id)}>
-                        Mark as Reviewed
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={updatingId === rec.id}
+                        onClick={() => markAsReviewed(rec.id)}
+                      >
+                        {updatingId === rec.id ? 'Updating...' : 'Mark as Reviewed'}
                       </Button>
                     )}
                   </div>
@@ -136,12 +193,57 @@ export default function OptimizationCenter() {
                 </div>
               </div>
               <div className="p-3 bg-amber-50 text-amber-800 rounded-lg text-xs border border-amber-200">
-                <strong>Note:</strong> Expected benefits are illustrative sample data. Real performance improvements require measured pipeline executions after implementing the suggestions.
+                <strong>Note:</strong> Expected benefits for seeded recommendations are illustrative demonstration data.
               </div>
             </CardContent>
           </Card>
         </div>
       </div>
+
+      {selectedRec && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-lg font-bold text-slate-800">{selectedRec.title}</h3>
+                <p className="text-sm text-slate-500">Stage: {selectedRec.stage} • Metric: {selectedRec.metric}</p>
+              </div>
+              <button
+                onClick={() => setSelectedRec(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="space-y-3 text-sm">
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
+                <span className="block text-slate-500 font-medium mb-1">Problem</span>
+                <p className="text-slate-700">{selectedRec.problem}</p>
+              </div>
+              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
+                <span className="block text-slate-500 font-medium mb-1">Recommended Action</span>
+                <p className="text-slate-700">{selectedRec.action}</p>
+              </div>
+              <div className="p-3 bg-violet-50 rounded-lg border border-violet-100 text-violet-800 font-medium">
+                Expected Benefit: {selectedRec.benefit}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="secondary" size="sm" onClick={() => setSelectedRec(null)}>Close</Button>
+              {!selectedRec.reviewed && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={updatingId === selectedRec.id}
+                  onClick={() => markAsReviewed(selectedRec.id)}
+                >
+                  Mark as Reviewed
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

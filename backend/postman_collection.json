@@ -1,0 +1,211 @@
+{
+  "info": {
+    "_postman_id": "a7f1a100-devops-optimizer-v1",
+    "name": "DevOps Optimizer Dashboard API",
+    "description": "Complete REST API collection for the DevOps Optimizer Dashboard Flask + MySQL backend.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000/api",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health & Settings",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        },
+        {
+          "name": "Get Settings",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/settings"
+          }
+        },
+        {
+          "name": "Update Settings",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"api_base_url\": \"http://localhost:5000/api\",\n  \"theme\": \"system\",\n  \"auto_refresh\": false,\n  \"refresh_interval\": 30\n}"
+            },
+            "url": "{{baseUrl}}/settings"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Get Dashboard Stats",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/stats" }
+        },
+        {
+          "name": "Get Dashboard Trends",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/trends" }
+        },
+        {
+          "name": "Get Dashboard Stage Metrics",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/stage-metrics" }
+        },
+        {
+          "name": "Get Recent Runs",
+          "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/recent-runs?limit=5" }
+        }
+      ]
+    },
+    {
+      "name": "Pipeline Runs",
+      "item": [
+        {
+          "name": "List Pipeline Runs",
+          "request": { "method": "GET", "url": "{{baseUrl}}/runs" }
+        },
+        {
+          "name": "Get Pipeline Run By ID",
+          "request": { "method": "GET", "url": "{{baseUrl}}/runs/run-4029" }
+        },
+        {
+          "name": "Create Pipeline Run",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"run_id\": \"run-4030\",\n  \"workflow_name\": \"Production Deploy\",\n  \"branch\": \"main\",\n  \"commit_sha\": \"z9y8x7w\",\n  \"status\": \"success\",\n  \"trigger_type\": \"push\",\n  \"stages\": [\n    { \"stage_name\": \"Checkout\", \"duration\": 5, \"status\": \"success\" },\n    { \"stage_name\": \"Install Dependencies\", \"duration\": 40, \"status\": \"success\" },\n    { \"stage_name\": \"Build\", \"duration\": 110, \"status\": \"success\" },\n    { \"stage_name\": \"Test\", \"duration\": 180, \"status\": \"success\" },\n    { \"stage_name\": \"Deploy\", \"duration\": 35, \"status\": \"success\" }\n  ]\n}"
+            },
+            "url": "{{baseUrl}}/runs"
+          }
+        },
+        {
+          "name": "Update Pipeline Run",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"success\",\n  \"failure_message\": null\n}"
+            },
+            "url": "{{baseUrl}}/runs/run-4030"
+          }
+        },
+        {
+          "name": "Delete Pipeline Run",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/runs/run-4030" }
+        }
+      ]
+    },
+    {
+      "name": "Optimization",
+      "item": [
+        {
+          "name": "List Recommendations",
+          "request": { "method": "GET", "url": "{{baseUrl}}/optimization/recommendations" }
+        },
+        {
+          "name": "Create Recommendation",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Enable Docker Layer Caching\",\n  \"stage\": \"Build\",\n  \"priority\": \"High\",\n  \"problem\": \"Docker image rebuilds base layers every run.\",\n  \"metric\": \"120s average duration\",\n  \"recommended_action\": \"Use BuildKit cache-from/cache-to in CI.\",\n  \"expected_benefit\": \"~45s saved per run\"\n}"
+            },
+            "url": "{{baseUrl}}/optimization/recommendations"
+          }
+        },
+        {
+          "name": "Update Recommendation",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"reviewed\": true\n}" },
+            "url": "{{baseUrl}}/optimization/recommendations/1"
+          }
+        },
+        {
+          "name": "Delete Recommendation",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/optimization/recommendations/1" }
+        },
+        {
+          "name": "Run Rule-Based Analyzer",
+          "request": { "method": "POST", "url": "{{baseUrl}}/optimization/analyze" }
+        }
+      ]
+    },
+    {
+      "name": "Mutation Testing",
+      "item": [
+        {
+          "name": "List Mutation Tests",
+          "request": { "method": "GET", "url": "{{baseUrl}}/mutation" }
+        },
+        {
+          "name": "Create Mutation Test",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file_name\": \"auth.js\",\n  \"mutation_expression\": \"user.isActive !== false\",\n  \"result\": \"killed\",\n  \"test_name\": \"shouldRejectInactiveUser()\",\n  \"duration\": 1.4\n}"
+            },
+            "url": "{{baseUrl}}/mutation"
+          }
+        },
+        {
+          "name": "Get Mutation Stats",
+          "request": { "method": "GET", "url": "{{baseUrl}}/mutation/stats" }
+        }
+      ]
+    },
+    {
+      "name": "Analytics",
+      "item": [
+        {
+          "name": "Analytics Overview",
+          "request": { "method": "GET", "url": "{{baseUrl}}/analytics/overview" }
+        },
+        {
+          "name": "Analytics Trends",
+          "request": { "method": "GET", "url": "{{baseUrl}}/analytics/trends" }
+        },
+        {
+          "name": "Analytics Stages",
+          "request": { "method": "GET", "url": "{{baseUrl}}/analytics/stages" }
+        }
+      ]
+    },
+    {
+      "name": "Comparison",
+      "item": [
+        {
+          "name": "Calculate Comparison",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stage_name\": \"Total Pipeline\",\n  \"baseline_duration\": 420,\n  \"optimized_duration\": 280\n}"
+            },
+            "url": "{{baseUrl}}/comparison/calculate"
+          }
+        },
+        {
+          "name": "Get Comparison History",
+          "request": { "method": "GET", "url": "{{baseUrl}}/comparison/history" }
+        }
+      ]
+    }
+  ]
+}
