@@ -5,7 +5,7 @@ import { Button } from '../components/common/Button';
 import { DashboardSkeleton } from '../components/common/Skeleton';
 import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme } from '../context/hooks';
 import {
   BarChart,
   Bar,
@@ -45,8 +45,30 @@ export default function StageAnalytics() {
   }, []);
 
   useEffect(() => {
-    fetchAnalytics();
-  }, [fetchAnalytics]);
+    let cancelled = false;
+    Promise.all([
+      pipelineService.getAnalyticsStages(),
+      pipelineService.getAnalyticsOverview(),
+    ])
+      .then(([stagesData, overviewData]) => {
+        if (!cancelled) {
+          setMetrics(stagesData);
+          setOverview(overviewData);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load stage analytics.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (loading) {
     return <DashboardSkeleton />;
@@ -190,7 +212,7 @@ export default function StageAnalytics() {
         <Card>
           <CardHeader title="Stage Duration Analysis" subtitle="Average execution time per stage (seconds)" />
           <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <BarChart data={metrics} margin={{ top: 16, right: 20, left: 0, bottom: 25 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
                 <XAxis

@@ -23,9 +23,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { cn } from '../../utils/utils';
-import { useAuth } from '../../context/AuthContext';
-import { useTheme } from '../../context/ThemeContext';
-import { useToast } from '../../context/ToastContext';
+import { useAuth, useTheme, useToast } from '../../context/hooks';
 import { pipelineService } from '../../services/pipelineService';
 
 const navGroups = [

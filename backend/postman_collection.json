@@ -10,9 +10,69 @@
       "key": "baseUrl",
       "value": "http://localhost:5000/api",
       "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
     }
   ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
   "item": [
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Register",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Rivera\",\n  \"email\": \"alex@example.com\",\n  \"password\": \"Password123!\",\n  \"role\": \"DevOps Engineer\",\n  \"organization\": \"Platform Team\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"alex@example.com\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Get Current User",
+          "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+        },
+        {
+          "name": "Update Profile",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Alex Rivera\",\n  \"role\": \"SRE Lead\",\n  \"organization\": \"CloudOps\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/profile"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/logout" }
+        }
+      ]
+    },
     {
       "name": "Health & Settings",
       "item": [
@@ -166,6 +226,10 @@
         {
           "name": "Get Mutation Stats",
           "request": { "method": "GET", "url": "{{baseUrl}}/mutation/stats" }
+        },
+        {
+          "name": "Delete Mutation Test",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/mutation/1" }
         }
       ]
     },
@@ -204,6 +268,10 @@
         {
           "name": "Get Comparison History",
           "request": { "method": "GET", "url": "{{baseUrl}}/comparison/history" }
+        },
+        {
+          "name": "Delete Comparison History",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/comparison/history/1" }
         }
       ]
     }

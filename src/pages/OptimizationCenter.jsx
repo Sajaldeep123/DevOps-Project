@@ -6,7 +6,7 @@ import { Modal, ConfirmDialog } from '../components/common/Modal';
 import { TableSkeleton } from '../components/common/Skeleton';
 import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../context/hooks';
 import {
   Zap,
   CheckCircle2,
@@ -61,8 +61,27 @@ export default function OptimizationCenter() {
   }, []);
 
   useEffect(() => {
-    fetchRecommendations();
-  }, [fetchRecommendations]);
+    let cancelled = false;
+    pipelineService
+      .getRecommendations()
+      .then((data) => {
+        if (!cancelled) {
+          setRecommendations(data);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load optimization recommendations.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleRunAnalyzer = async () => {
     setAnalyzing(true);

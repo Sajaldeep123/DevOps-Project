@@ -3,8 +3,7 @@ import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { ConfirmDialog } from '../components/common/Modal';
 import { pipelineService } from '../services/pipelineService';
-import { useTheme } from '../context/ThemeContext';
-import { useToast } from '../context/ToastContext';
+import { useTheme, useToast } from '../context/hooks';
 import {
   BarChart,
   Bar,
@@ -53,8 +52,28 @@ export default function PerformanceComparison() {
   }, []);
 
   useEffect(() => {
-    fetchComparisonContext();
-  }, [fetchComparisonContext]);
+    let cancelled = false;
+    Promise.all([
+      pipelineService.getComparisonHistory(15),
+      pipelineService.getAnalyticsOverview(),
+    ])
+      .then(([items, overview]) => {
+        if (cancelled) return;
+        setHistory(items);
+        if (overview?.avg_duration > 0) {
+          setCurrentPipelineAvg(overview.avg_duration);
+        }
+      })
+      .catch(() => {
+        // Non-fatal if history fetch fails
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingHistory(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const calculateImprovement = async (e) => {
     e.preventDefault();
@@ -253,7 +272,7 @@ export default function PerformanceComparison() {
                 </div>
 
                 <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <BarChart
                       data={result.data}
                       margin={{ top: 10, right: 20, left: 10, bottom: 5 }}

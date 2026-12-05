@@ -50,6 +50,17 @@ npm run dev
 
 ## 2. REST API Reference
 
+> **Authentication:** All endpoints except `GET /api/health`, `POST /api/auth/register`, and `POST /api/auth/login` require an `Authorization: Bearer <token>` header.
+
+### Authentication & Profile
+
+- `POST /api/auth/register` -> Creates a user account (`name`, `email`, `password`, optional `role`, `organization`) and returns `{ "token": "...", "user": {...} }` (`201 Created`).
+- `POST /api/auth/login` -> Authenticates (`email`, `password`) and returns `{ "token": "...", "user": {...} }` (`200 OK`, or `401` on invalid credentials).
+- `POST /api/auth/logout` -> Invalidates active tokens by incrementing the user's `token_version` (`200 OK`).
+- `GET /api/auth/me` -> Returns `{ "user": {...} }` for the authenticated user.
+- `PUT /api/auth/profile` -> Updates `name`, `email`, `role`, and `organization`.
+- `PUT /api/auth/password` -> Verifies `current_password`, updates `new_password`, and returns a fresh `token`.
+
 ### Health & Settings
 
 #### `GET /api/health`
@@ -148,6 +159,7 @@ Request:
   "commit_sha": "a1b2c3d",
   "status": "success",
   "trigger_type": "push",
+  "execution_logs": "Optional runner stdout...",
   "stages": [
     { "stage_name": "Checkout", "duration": 5, "status": "success" },
     { "stage_name": "Build", "duration": 120, "status": "success" }
@@ -178,6 +190,7 @@ Deletes the run and cascades related `pipeline_stages` and `pipeline_metrics` sa
 
 - `GET /api/mutation` -> `{ "mutations": [...], "total": 6 }`
 - `POST /api/mutation` -> Creates a mutation test record (`result`: `killed` | `survived` | `timeout`)
+- `DELETE /api/mutation/{id}` -> Deletes a mutation test record (`200 OK`)
 - `GET /api/mutation/stats`:
 ```json
 {
@@ -235,3 +248,6 @@ Response (`201 Created`):
 
 #### `GET /api/comparison/history`
 Returns `{ "history": [...], "total": N }`.
+
+#### `DELETE /api/comparison/history/{id}`
+Deletes a saved comparison history record (`200 OK`).

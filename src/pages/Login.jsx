@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Zap, Mail, Lock, Eye, EyeOff, ArrowRight, ShieldCheck, Activity, GitBranch, AlertCircle } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
+import { useAuth, useToast } from '../context/hooks';
 import { Button } from '../components/common/Button';
 
 export default function Login() {

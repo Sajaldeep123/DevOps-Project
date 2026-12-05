@@ -6,7 +6,7 @@ import { TableSkeleton } from '../components/common/Skeleton';
 import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { StatusBadge } from './Overview';
 import { pipelineService } from '../services/pipelineService';
-import { useToast } from '../context/ToastContext';
+import { useToast } from '../context/hooks';
 import {
   Search,
   Filter,
@@ -91,8 +91,27 @@ export default function PipelineRuns() {
   }, []);
 
   useEffect(() => {
-    fetchRuns();
-  }, [fetchRuns]);
+    let cancelled = false;
+    pipelineService
+      .getRuns()
+      .then((data) => {
+        if (!cancelled) {
+          setRuns(data);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load pipeline runs.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!selectedRunId) {
@@ -513,7 +532,7 @@ export default function PipelineRuns() {
               </div>
               <ErrorBanner title="Failed to load run" message={drawerError} />
             </div>
-          ) : drawerLoading || !selectedRun ? (
+          ) : drawerLoading || !selectedRun || selectedRun.id !== selectedRunId ? (
             <div className="flex items-center justify-center h-full">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600" />
             </div>

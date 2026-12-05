@@ -6,8 +6,7 @@ import { Modal, ConfirmDialog } from '../components/common/Modal';
 import { DashboardSkeleton } from '../components/common/Skeleton';
 import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { useTheme } from '../context/ThemeContext';
-import { useToast } from '../context/ToastContext';
+import { useTheme, useToast } from '../context/hooks';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip, Legend } from 'recharts';
 import {
   ShieldCheck,
@@ -74,8 +73,30 @@ export default function MutationTesting() {
   }, []);
 
   useEffect(() => {
-    fetchMutations();
-  }, [fetchMutations]);
+    let cancelled = false;
+    Promise.all([
+      pipelineService.getMutationTests(),
+      pipelineService.getMutationStats(),
+    ])
+      .then(([mutationsData, statsData]) => {
+        if (!cancelled) {
+          setMutations(mutationsData);
+          setStats(statsData);
+          setError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load mutation testing results.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleCreateMutation = async (e) => {
     e.preventDefault();
@@ -276,7 +297,7 @@ export default function MutationTesting() {
           <CardHeader title="Mutation Results Summary" />
           <CardContent className="h-64 flex items-center justify-center">
             {total > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <PieChart>
                   <Pie
                     data={pieData}

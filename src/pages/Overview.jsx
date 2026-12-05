@@ -5,8 +5,7 @@ import { Button } from '../components/common/Button';
 import { DashboardSkeleton } from '../components/common/Skeleton';
 import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
+import { useAuth, useTheme } from '../context/hooks';
 import {
   Activity,
   CheckCircle2,
@@ -20,6 +19,7 @@ import {
   Plus,
   GitBranch,
   PlaySquare,
+  History,
 } from 'lucide-react';
 import {
   LineChart,
@@ -117,8 +117,39 @@ export default function Overview() {
   }, []);
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [fetchDashboardData]);
+    let cancelled = false;
+    Promise.all([
+      pipelineService.getDashboardStats(),
+      pipelineService.getTrendData(),
+      pipelineService.getStageMetrics(),
+      pipelineService.getRecentRuns(5),
+      pipelineService.getRecommendations(),
+      pipelineService.getMutationStats(),
+      pipelineService.getComparisonHistory(5),
+    ])
+      .then(([statsData, trend, metrics, recent, recs, mutStats, compHistory]) => {
+        if (cancelled) return;
+        setStats(statsData);
+        setTrendData(trend);
+        setStageMetrics(metrics);
+        setRecentRuns(recent);
+        setRecommendations(recs);
+        setMutationStats(mutStats);
+        setComparisons(compHistory);
+        setError('');
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load dashboard data from backend.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!settings?.auto_refresh) return;
@@ -242,7 +273,7 @@ export default function Overview() {
           iconColor="text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60"
           subtext={
             testStage
-              ? `${testStage.failureRate}% failure (${testStage.runs} runs)`
+              ? `${Math.max(0, Math.round(100 - testStage.failureRate))}% pass • ${testStage.runs} runs`
               : 'No Test stage recorded'
           }
           subtextTone={testStage && testStage.failureRate > 10 ? 'warning' : 'neutral'}
@@ -289,7 +320,7 @@ export default function Overview() {
           />
           <CardContent className="h-80">
             {trendData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <LineChart data={trendData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
                   <XAxis dataKey="date" stroke={axisColor} fontSize={12} tickLine={false} />
@@ -329,7 +360,7 @@ export default function Overview() {
           <CardHeader title="Execution Outcomes" subtitle="Status distribution across stored runs" />
           <CardContent className="h-80 flex flex-col items-center justify-center">
             {hasStatusData ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <PieChart>
                   <Pie
                     data={statusData}
@@ -372,7 +403,7 @@ export default function Overview() {
           />
           <CardContent className="h-80">
             {stageMetrics.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <BarChart
                   data={stageMetrics}
                   margin={{ top: 10, right: 24, left: 10, bottom: 5 }}
@@ -473,17 +504,94 @@ export default function Overview() {
         </Card>
       </div>
 
-      {/* Latest Execution History */}
-      <Card>
-        <CardHeader
-          title="Latest Execution History"
-          subtitle="Most recent CI/CD runs stored in backend"
-          action={
-            <Button variant="secondary" size="sm" onClick={() => navigate('/runs')}>
-              Manage All Runs
-            </Button>
-          }
-        />
+      {/* Recent Pipeline Activities & Latest Execution History */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-1">
+          <CardHeader
+            title="Recent Pipeline Activities"
+            subtitle="Live event feed from backend records"
+            icon={History}
+          />
+          <CardContent className="space-y-3">
+            {(() => {
+              const activities = [
+                ...recentRuns.map((run) => ({
+                  id: `act-run-${run.id}`,
+                  title: `${run.workflowName} (${run.id})`,
+                  detail: `Branch ${run.branch} • ${run.status} • ${run.duration}s`,
+                  timestamp: run.executionDate || run.createdAt,
+                  tone:
+                    run.status === 'success'
+                      ? 'bg-emerald-500'
+                      : run.status === 'failed'
+                      ? 'bg-rose-500'
+                      : 'bg-slate-400',
+                  path: `/runs?id=${encodeURIComponent(run.id)}`,
+                })),
+                ...comparisons.slice(0, 2).map((comp) => ({
+                  id: `act-comp-${comp.id}`,
+                  title: `ROI Calculated: ${comp.stage_name}`,
+                  detail: `Saved ${comp.time_saved}s (${comp.improvement_percentage}% faster)`,
+                  timestamp: comp.created_at,
+                  tone: 'bg-violet-500',
+                  path: '/comparison',
+                })),
+                ...recommendations.slice(0, 2).map((rec) => ({
+                  id: `act-rec-${rec.id}`,
+                  title: rec.title,
+                  detail: `${rec.stage} • ${rec.reviewed ? 'Reviewed' : 'Pending'}`,
+                  timestamp: rec.createdAt,
+                  tone: rec.reviewed ? 'bg-sky-500' : 'bg-amber-500',
+                  path: '/optimization',
+                })),
+              ]
+                .filter((a) => a.timestamp)
+                .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+                .slice(0, 6);
+
+              if (activities.length === 0) {
+                return (
+                  <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">
+                    No recent activity recorded in the backend yet.
+                  </p>
+                );
+              }
+
+              return activities.map((act) => (
+                <button
+                  key={act.id}
+                  type="button"
+                  onClick={() => navigate(act.path)}
+                  className="w-full text-left flex items-start gap-3 p-3 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                >
+                  <span className={cn('w-2 h-2 rounded-full mt-1.5 shrink-0', act.tone)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                      {act.title}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {act.detail}
+                    </p>
+                  </div>
+                  <span className="text-[11px] text-slate-400 shrink-0">
+                    {format(new Date(act.timestamp), 'MMM d')}
+                  </span>
+                </button>
+              ));
+            })()}
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-2">
+          <CardHeader
+            title="Latest Execution History"
+            subtitle="Most recent CI/CD runs stored in backend"
+            action={
+              <Button variant="secondary" size="sm" onClick={() => navigate('/runs')}>
+                Manage All Runs
+              </Button>
+            }
+          />
         {recentRuns.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
@@ -559,7 +667,8 @@ export default function Overview() {
             />
           </div>
         )}
-      </Card>
+        </Card>
+      </div>
     </div>
   );
 }

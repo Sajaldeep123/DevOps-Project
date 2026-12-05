@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Zap, User, Mail, Lock, Briefcase, Building2, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
+import { useAuth, useToast } from '../context/hooks';
 import { Button } from '../components/common/Button';
 
 export default function Register() {

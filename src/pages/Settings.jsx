@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { ConfirmDialog } from '../components/common/Modal';
 import { pipelineService } from '../services/pipelineService';
 import { authService } from '../services/authService';
 import { getApiBaseUrl, resetApiBaseUrl, setApiBaseUrl } from '../services/api';
-import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
-import { useToast } from '../context/ToastContext';
+import { useAuth, useTheme, useToast } from '../context/hooks';
 import {
   Save,
   Server,
@@ -58,10 +56,12 @@ export default function Settings() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  const loadRemoteSettings = useCallback(async () => {
-    try {
-      const remote = await pipelineService.getSettings();
-      if (remote) {
+  useEffect(() => {
+    let cancelled = false;
+    pipelineService
+      .getSettings()
+      .then((remote) => {
+        if (cancelled || !remote) return;
         setSettings(remote);
         setThemePref(remote.theme || 'system');
         applyAppTheme(remote.theme || 'system');
@@ -70,15 +70,14 @@ export default function Settings() {
         if (remote.api_base_url) {
           setApiUrl(remote.api_base_url);
         }
-      }
-    } catch {
-      // Keep current values if backend temporarily fails
-    }
+      })
+      .catch(() => {
+        // Keep current values if backend temporarily fails
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [applyAppTheme, setSettings]);
-
-  useEffect(() => {
-    loadRemoteSettings();
-  }, [loadRemoteSettings]);
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();

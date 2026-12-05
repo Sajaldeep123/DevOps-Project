@@ -1,10 +1,9 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { authService } from '../services/authService';
 import { pipelineService } from '../services/pipelineService';
 import { clearAuthToken, getAuthToken } from '../services/api';
-import { useTheme } from './ThemeContext';
-
-const AuthContext = createContext(null);
+import { AuthContext } from './contexts';
+import { useTheme } from './hooks';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -117,12 +116,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return ctx;
 }
