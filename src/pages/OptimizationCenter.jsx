@@ -2,24 +2,57 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { Modal, ConfirmDialog } from '../components/common/Modal';
+import { TableSkeleton } from '../components/common/Skeleton';
+import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { Zap, CheckCircle, Info, ArrowRight, AlertCircle, RefreshCw, X } from 'lucide-react';
+import { useToast } from '../context/ToastContext';
+import {
+  Zap,
+  CheckCircle2,
+  Info,
+  ArrowRight,
+  Plus,
+  Trash2,
+  Sparkles,
+  RotateCcw,
+} from 'lucide-react';
+import { cn } from '../utils/utils';
+
+const EMPTY_REC_FORM = {
+  title: '',
+  stage: '',
+  priority: 'High',
+  problem: '',
+  metric: '',
+  recommended_action: '',
+  expected_benefit: '',
+};
 
 export default function OptimizationCenter() {
+  const { toast } = useToast();
+
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [actionError, setActionError] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
   const [updatingId, setUpdatingId] = useState(null);
   const [selectedRec, setSelectedRec] = useState(null);
   const [filter, setFilter] = useState('all');
 
-  const loadRecommendations = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [recForm, setRecForm] = useState(EMPTY_REC_FORM);
+  const [formError, setFormError] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchRecommendations = useCallback(async () => {
     try {
       const data = await pipelineService.getRecommendations();
       setRecommendations(data);
+      setError('');
     } catch (err) {
       setError(err.message || 'Failed to load optimization recommendations.');
     } finally {
@@ -28,222 +61,522 @@ export default function OptimizationCenter() {
   }, []);
 
   useEffect(() => {
-    loadRecommendations();
-  }, [loadRecommendations]);
+    fetchRecommendations();
+  }, [fetchRecommendations]);
 
-  const markAsReviewed = async (id) => {
-    setActionError('');
-    setUpdatingId(id);
+  const handleRunAnalyzer = async () => {
+    setAnalyzing(true);
     try {
-      const updated = await pipelineService.updateRecommendation(id, { reviewed: true });
-      setRecommendations(prev => prev.map(rec => (rec.id === id ? updated : rec)));
-      if (selectedRec && selectedRec.id === id) {
+      const beforeCount = recommendations.length;
+      const updatedList = await pipelineService.analyzeOptimizations();
+      setRecommendations(updatedList);
+      const added = Math.max(0, updatedList.length - beforeCount);
+      toast.success(
+        added > 0
+          ? `Analyzer generated ${added} new optimization recommendation(s) from pipeline metrics.`
+          : 'Pipeline metrics analyzed. All applicable recommendations are already listed.',
+        'Analysis Complete'
+      );
+    } catch (err) {
+      toast.error(err.message || 'Failed to analyze pipeline metrics.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const toggleReviewed = async (rec) => {
+    setUpdatingId(rec.id);
+    try {
+      const updated = await pipelineService.updateRecommendation(rec.id, {
+        reviewed: !rec.reviewed,
+      });
+      setRecommendations((prev) => prev.map((item) => (item.id === rec.id ? updated : item)));
+      if (selectedRec && selectedRec.id === rec.id) {
         setSelectedRec(updated);
       }
+      toast.success(
+        updated.reviewed ? 'Marked recommendation as reviewed.' : 'Reopened recommendation.',
+        'Updated'
+      );
     } catch (err) {
-      setActionError(err.message || 'Failed to update recommendation.');
+      toast.error(err.message || 'Failed to update recommendation.');
     } finally {
       setUpdatingId(null);
     }
   };
 
-  const filteredRecs = recommendations.filter(rec => {
+  const handleCreateRec = async (e) => {
+    e.preventDefault();
+    setFormError('');
+
+    const requiredFields = [
+      'title',
+      'stage',
+      'priority',
+      'problem',
+      'metric',
+      'recommended_action',
+      'expected_benefit',
+    ];
+    for (const key of requiredFields) {
+      if (!String(recForm[key] || '').trim()) {
+        setFormError('All fields are required.');
+        return;
+      }
+    }
+
+    setCreating(true);
+    try {
+      const created = await pipelineService.createRecommendation(recForm);
+      setRecommendations((prev) => [...prev, created]);
+      setCreateOpen(false);
+      setRecForm(EMPTY_REC_FORM);
+      toast.success('Optimization recommendation saved to backend.', 'Created');
+    } catch (err) {
+      setFormError(err.message || 'Failed to create recommendation.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await pipelineService.deleteRecommendation(deleteTarget.id);
+      setRecommendations((prev) => prev.filter((r) => r.id !== deleteTarget.id));
+      if (selectedRec && selectedRec.id === deleteTarget.id) {
+        setSelectedRec(null);
+      }
+      toast.success('Recommendation removed.', 'Deleted');
+      setDeleteTarget(null);
+    } catch (err) {
+      toast.error(err.message || 'Failed to delete recommendation.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const filteredRecs = recommendations.filter((rec) => {
     if (filter === 'pending') return !rec.reviewed;
     if (filter === 'reviewed') return rec.reviewed;
     return true;
   });
 
   if (loading) {
-    return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600"></div></div>;
+    return <TableSkeleton rows={4} cols={4} />;
   }
 
   if (error) {
     return (
-      <div className="p-6 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 text-red-700">
-          <AlertCircle className="w-5 h-5 shrink-0" />
-          <div>
-            <p className="font-semibold">Unable to load optimization recommendations</p>
-            <p className="text-sm">{error}</p>
-          </div>
-        </div>
-        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadRecommendations}>
-          Retry
-        </Button>
-      </div>
+      <ErrorBanner
+        title="Unable to load optimization recommendations"
+        message={error}
+        onRetry={() => {
+          setLoading(true);
+          fetchRecommendations();
+        }}
+      />
     );
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+    <div className="space-y-6 animate-fade-in">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h2 className="text-lg font-bold text-slate-800">Optimization Center</h2>
-          <p className="text-sm text-slate-500">AI-driven recommendations to improve pipeline performance</p>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Optimization Center
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Analyze stored pipeline stage metrics and manage actionable optimization recommendations.
+          </p>
         </div>
-        <div className="flex bg-slate-200 p-1 rounded-lg">
-          <button 
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${filter === 'all' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}
-            onClick={() => setFilter('all')}
-          >All</button>
-          <button 
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${filter === 'pending' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}
-            onClick={() => setFilter('pending')}
-          >Pending</button>
-          <button 
-            className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${filter === 'reviewed' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-600 hover:text-slate-900'}`}
-            onClick={() => setFilter('reviewed')}
-          >Reviewed</button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex bg-slate-200/80 dark:bg-slate-800 p-1 rounded-xl">
+            {['all', 'pending', 'reviewed'].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={cn(
+                  'px-3.5 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all cursor-pointer',
+                  filter === tab
+                    ? 'bg-white dark:bg-slate-900 shadow-xs text-slate-900 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                )}
+                onClick={() => setFilter(tab)}
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={Sparkles}
+            loading={analyzing}
+            onClick={handleRunAnalyzer}
+          >
+            {analyzing ? 'Analyzing...' : 'Run Analyzer'}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={Plus}
+            onClick={() => {
+              setRecForm(EMPTY_REC_FORM);
+              setFormError('');
+              setCreateOpen(true);
+            }}
+          >
+            Add Recommendation
+          </Button>
         </div>
       </div>
 
-      {actionError && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          {actionError}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-4">
-          {filteredRecs.map(rec => (
-            <Card key={rec.id} className={rec.reviewed ? 'opacity-75 bg-slate-50' : ''}>
+          {filteredRecs.map((rec) => (
+            <Card key={rec.id} hover className={rec.reviewed ? 'opacity-80' : ''}>
               <CardContent className="p-6">
-                <div className="flex justify-between items-start mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-lg ${rec.reviewed ? 'bg-slate-200 text-slate-500' : 'bg-violet-100 text-violet-600'}`}>
-                      {rec.reviewed ? <CheckCircle className="w-6 h-6" /> : <Zap className="w-6 h-6" />}
+                <div className="flex justify-between items-start gap-4 mb-4">
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={cn(
+                        'p-2.5 rounded-xl shrink-0',
+                        rec.reviewed
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-violet-100 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400'
+                      )}
+                    >
+                      {rec.reviewed ? (
+                        <CheckCircle2 className="w-5 h-5" />
+                      ) : (
+                        <Zap className="w-5 h-5" />
+                      )}
                     </div>
                     <div>
-                      <h3 className="font-semibold text-lg text-slate-800 flex items-center gap-2">
-                        {rec.title}
-                        {rec.reviewed && <Badge variant="neutral">Reviewed</Badge>}
-                      </h3>
-                      <p className="text-sm text-slate-500">Affected Stage: <span className="font-medium text-slate-700">{rec.stage}</span></p>
+                      <div className="flex items-center flex-wrap gap-2">
+                        <h3 className="font-semibold text-base text-slate-900 dark:text-white">
+                          {rec.title}
+                        </h3>
+                        {rec.reviewed && <Badge variant="success">Reviewed</Badge>}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        Stage: <span className="font-medium text-slate-700 dark:text-slate-300">{rec.stage}</span> &bull; Metric:{' '}
+                        <span className="font-mono">{rec.metric}</span>
+                      </p>
                     </div>
                   </div>
-                  <Badge variant={rec.priority === 'Critical' ? 'error' : rec.priority === 'High' ? 'warning' : 'info'}>
+                  <Badge
+                    variant={
+                      rec.priority === 'Critical'
+                        ? 'error'
+                        : rec.priority === 'High'
+                        ? 'warning'
+                        : 'info'
+                    }
+                  >
                     {rec.priority}
                   </Badge>
                 </div>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6 text-sm">
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                    <span className="block text-slate-500 font-medium mb-1">Problem</span>
-                    <span className="text-slate-700">{rec.problem}</span>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5 text-sm">
+                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                      Identified Problem
+                    </span>
+                    <span className="text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                      {rec.problem}
+                    </span>
                   </div>
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                    <span className="block text-slate-500 font-medium mb-1">Suggested Action</span>
-                    <span className="text-slate-700">{rec.action}</span>
+                  <div className="p-3.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                      Recommended Action
+                    </span>
+                    <span className="text-slate-700 dark:text-slate-200 text-xs sm:text-sm">
+                      {rec.action}
+                    </span>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between border-t border-slate-100 pt-4 mt-4">
-                  <div className="flex items-center text-sm font-medium text-violet-700 bg-violet-50 px-3 py-1.5 rounded-full">
-                    <Zap className="w-4 h-4 mr-1.5" />
-                    Benefit: {rec.benefit}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 dark:border-slate-800 pt-4">
+                  <div className="flex items-center text-xs font-semibold text-violet-700 dark:text-violet-300 bg-violet-50 dark:bg-violet-950/60 px-3 py-1.5 rounded-full border border-violet-200/70 dark:border-violet-800/60">
+                    <Zap className="w-3.5 h-3.5 mr-1.5" />
+                    {rec.benefit}
                   </div>
-                  <div className="flex gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => setSelectedRec(rec)}>
-                      View Details <ArrowRight className="w-4 h-4 ml-1" />
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      icon={Trash2}
+                      onClick={() => setDeleteTarget(rec)}
+                      className="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                    >
+                      Delete
                     </Button>
-                    {!rec.reviewed && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={updatingId === rec.id}
-                        onClick={() => markAsReviewed(rec.id)}
-                      >
-                        {updatingId === rec.id ? 'Updating...' : 'Mark as Reviewed'}
-                      </Button>
-                    )}
+                    <Button variant="ghost" size="xs" onClick={() => setSelectedRec(rec)}>
+                      Details <ArrowRight className="w-3.5 h-3.5 ml-1" />
+                    </Button>
+                    <Button
+                      variant={rec.reviewed ? 'secondary' : 'primary'}
+                      size="xs"
+                      icon={rec.reviewed ? RotateCcw : CheckCircle2}
+                      loading={updatingId === rec.id}
+                      onClick={() => toggleReviewed(rec)}
+                    >
+                      {rec.reviewed ? 'Reopen' : 'Mark Reviewed'}
+                    </Button>
                   </div>
                 </div>
               </CardContent>
             </Card>
           ))}
+
           {filteredRecs.length === 0 && (
-            <div className="text-center py-12 bg-white rounded-xl border border-slate-200 border-dashed">
-              <Zap className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-              <h3 className="text-lg font-medium text-slate-900 mb-1">No recommendations found</h3>
-              <p className="text-slate-500 text-sm">You've reviewed all current optimization suggestions.</p>
-            </div>
+            <EmptyState
+              icon={Zap}
+              title="No recommendations in this view"
+              description={
+                recommendations.length === 0
+                  ? 'Click "Run Analyzer" to inspect stored pipeline stage metrics and generate optimization insights.'
+                  : 'Try switching the filter tab or running the analyzer after recording new pipeline runs.'
+              }
+              action={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={Sparkles}
+                  loading={analyzing}
+                  onClick={handleRunAnalyzer}
+                >
+                  Run Pipeline Analyzer
+                </Button>
+              }
+            />
           )}
         </div>
 
         <div className="space-y-6">
           <Card>
-            <CardHeader title="How it Works" icon={Info} />
-            <CardContent className="space-y-4 text-sm text-slate-600">
-              <p>
-                The DevOps Optimization Engine continuously analyzes your pipeline runs to identify patterns and bottlenecks.
+            <CardHeader title="How the Analyzer Works" icon={Info} />
+            <CardContent className="space-y-4 text-sm text-slate-600 dark:text-slate-300">
+              <p className="text-xs sm:text-sm leading-relaxed">
+                The backend rule engine inspects aggregated stage durations and failure rates from your stored pipeline runs.
               </p>
-              <div className="space-y-2">
-                <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">1</div>
-                  <p><strong>Data Collection:</strong> Metrics are gathered from every pipeline execution (duration, status, logs).</p>
+              <div className="space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-5 h-5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
+                    1
+                  </div>
+                  <p className="text-xs leading-relaxed">
+                    <strong>Dependency & Build Caching:</strong> Flags <em>Install Dependencies</em> (&ge;30s) and <em>Build</em> (&ge;60s) stages lacking cache hits.
+                  </p>
                 </div>
-                <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">2</div>
-                  <p><strong>Anomaly Detection:</strong> Compares current runs against baseline performance to find regressions.</p>
+                <div className="flex items-start gap-2.5">
+                  <div className="w-5 h-5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
+                    2
+                  </div>
+                  <p className="text-xs leading-relaxed">
+                    <strong>Parallel Testing:</strong> Flags <em>Test</em> stages averaging &ge;90s or &ge;10% failure rate for suite splitting.
+                  </p>
                 </div>
-                <div className="flex items-start gap-2">
-                  <div className="w-5 h-5 rounded-full bg-violet-100 text-violet-600 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">3</div>
-                  <p><strong>Recommendation Generation:</strong> Maps identified bottlenecks to known DevOps best practices.</p>
+                <div className="flex items-start gap-2.5">
+                  <div className="w-5 h-5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-600 dark:text-violet-400 flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">
+                    3
+                  </div>
+                  <p className="text-xs leading-relaxed">
+                    <strong>Stability Checks:</strong> Highlights any custom stage with &gt;10% failure rate for pre-flight validation.
+                  </p>
                 </div>
-              </div>
-              <div className="p-3 bg-amber-50 text-amber-800 rounded-lg text-xs border border-amber-200">
-                <strong>Note:</strong> Expected benefits for seeded recommendations are illustrative demonstration data.
               </div>
             </CardContent>
           </Card>
         </div>
       </div>
 
-      {selectedRec && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-xl max-w-lg w-full p-6 space-y-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-lg font-bold text-slate-800">{selectedRec.title}</h3>
-                <p className="text-sm text-slate-500">Stage: {selectedRec.stage} • Metric: {selectedRec.metric}</p>
-              </div>
-              <button
-                onClick={() => setSelectedRec(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-full hover:bg-slate-100"
+      {/* Details Modal */}
+      <Modal
+        isOpen={Boolean(selectedRec)}
+        onClose={() => setSelectedRec(null)}
+        title={selectedRec?.title || ''}
+        subtitle={selectedRec ? `Stage: ${selectedRec.stage} • Metric: ${selectedRec.metric}` : ''}
+        footer={
+          selectedRec && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setSelectedRec(null)}>
+                Close
+              </Button>
+              <Button
+                variant={selectedRec.reviewed ? 'secondary' : 'primary'}
+                size="sm"
+                loading={updatingId === selectedRec.id}
+                onClick={() => toggleReviewed(selectedRec)}
               >
-                <X className="w-5 h-5" />
-              </button>
+                {selectedRec.reviewed ? 'Reopen Recommendation' : 'Mark as Reviewed'}
+              </Button>
+            </>
+          )
+        }
+      >
+        {selectedRec && (
+          <div className="space-y-3 text-sm">
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800">
+              <span className="block text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                Problem
+              </span>
+              <p className="text-slate-700 dark:text-slate-200">{selectedRec.problem}</p>
             </div>
-            <div className="space-y-3 text-sm">
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                <span className="block text-slate-500 font-medium mb-1">Problem</span>
-                <p className="text-slate-700">{selectedRec.problem}</p>
-              </div>
-              <div className="p-3 bg-slate-50 rounded-lg border border-slate-100">
-                <span className="block text-slate-500 font-medium mb-1">Recommended Action</span>
-                <p className="text-slate-700">{selectedRec.action}</p>
-              </div>
-              <div className="p-3 bg-violet-50 rounded-lg border border-violet-100 text-violet-800 font-medium">
-                Expected Benefit: {selectedRec.benefit}
-              </div>
+            <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800">
+              <span className="block text-xs text-slate-500 dark:text-slate-400 font-semibold mb-1">
+                Recommended Action
+              </span>
+              <p className="text-slate-700 dark:text-slate-200">{selectedRec.action}</p>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" size="sm" onClick={() => setSelectedRec(null)}>Close</Button>
-              {!selectedRec.reviewed && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  disabled={updatingId === selectedRec.id}
-                  onClick={() => markAsReviewed(selectedRec.id)}
-                >
-                  Mark as Reviewed
-                </Button>
-              )}
+            <div className="p-3.5 bg-violet-50 dark:bg-violet-950/50 rounded-xl border border-violet-200/70 dark:border-violet-800/60 text-violet-800 dark:text-violet-200 font-medium">
+              Expected Benefit: {selectedRec.benefit}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
+
+      {/* Create Recommendation Modal */}
+      <Modal
+        isOpen={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Add Optimization Recommendation"
+        subtitle="Save a custom pipeline improvement action to the backend"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setCreateOpen(false)} disabled={creating}>
+              Cancel
+            </Button>
+            <Button type="submit" form="rec-create-form" size="sm" loading={creating}>
+              Save Recommendation
+            </Button>
+          </>
+        }
+      >
+        <form id="rec-create-form" onSubmit={handleCreateRec} className="space-y-3.5">
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-sm text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Title *
+            </label>
+            <input
+              type="text"
+              required
+              value={recForm.title}
+              onChange={(e) => setRecForm((p) => ({ ...p, title: e.target.value }))}
+              placeholder="e.g. Enable Docker Layer Caching"
+              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Affected Stage *
+              </label>
+              <input
+                type="text"
+                required
+                value={recForm.stage}
+                onChange={(e) => setRecForm((p) => ({ ...p, stage: e.target.value }))}
+                placeholder="e.g. Build"
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Priority *
+              </label>
+              <select
+                value={recForm.priority}
+                onChange={(e) => setRecForm((p) => ({ ...p, priority: e.target.value }))}
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+              >
+                <option value="Critical">Critical</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Observed Metric *
+              </label>
+              <input
+                type="text"
+                required
+                value={recForm.metric}
+                onChange={(e) => setRecForm((p) => ({ ...p, metric: e.target.value }))}
+                placeholder="e.g. 120s average duration"
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Expected Benefit *
+              </label>
+              <input
+                type="text"
+                required
+                value={recForm.expected_benefit}
+                onChange={(e) => setRecForm((p) => ({ ...p, expected_benefit: e.target.value }))}
+                placeholder="e.g. ~40s saved per run"
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Problem Description *
+            </label>
+            <textarea
+              rows={2}
+              required
+              value={recForm.problem}
+              onChange={(e) => setRecForm((p) => ({ ...p, problem: e.target.value }))}
+              placeholder="Describe the bottleneck or instability..."
+              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+              Recommended Action *
+            </label>
+            <textarea
+              rows={2}
+              required
+              value={recForm.recommended_action}
+              onChange={(e) => setRecForm((p) => ({ ...p, recommended_action: e.target.value }))}
+              placeholder="Steps to implement the fix..."
+              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm text-slate-900 dark:text-slate-100"
+            />
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        loading={deleting}
+        title="Delete Recommendation"
+        message={`Are you sure you want to delete "${deleteTarget?.title}"?`}
+      />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, g, jsonify, request
 from sqlalchemy import text
+from app.auth_utils import require_auth
 from app.errors import APIError
 from app.extensions import db
 from app.models.settings import AppSettings
@@ -10,10 +11,14 @@ settings_bp = Blueprint("settings", __name__, url_prefix="/api")
 VALID_THEMES = {"light", "dark", "system"}
 
 
-def _get_or_create_settings() -> AppSettings:
-    settings = AppSettings.query.first()
+def _get_or_create_settings(user_id: int | None = None) -> AppSettings:
+    if user_id is not None:
+        settings = AppSettings.query.filter_by(user_id=user_id).first()
+    else:
+        settings = AppSettings.query.filter_by(user_id=None).first() or AppSettings.query.first()
     if settings is None:
         settings = AppSettings(
+            user_id=user_id,
             api_base_url="http://localhost:5000/api",
             theme="system",
             auto_refresh=False,
@@ -55,18 +60,20 @@ def health_check():
 
 
 @settings_bp.get("/settings")
+@require_auth
 def get_settings():
-    settings = _get_or_create_settings()
+    settings = _get_or_create_settings(user_id=g.current_user.id)
     return jsonify(settings.to_dict()), 200
 
 
 @settings_bp.put("/settings")
+@require_auth
 def update_settings():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         raise APIError("Request body must be valid JSON.", 400)
 
-    settings = _get_or_create_settings()
+    settings = _get_or_create_settings(user_id=g.current_user.id)
 
     if "api_base_url" in data and data["api_base_url"] is not None:
         url = str(data["api_base_url"]).strip()

@@ -41,6 +41,14 @@ def create_mutation(data: dict) -> dict:
     return mutation.to_dict()
 
 
+def delete_mutation(mut_id: int) -> None:
+    mutation = db.session.get(MutationTest, mut_id)
+    if not mutation:
+        raise APIError(f"Mutation test {mut_id} not found.", 404)
+    db.session.delete(mutation)
+    db.session.commit()
+
+
 def get_stats() -> dict:
     """Calculate mutation testing counts and score safely, including empty DB."""
     rows = (

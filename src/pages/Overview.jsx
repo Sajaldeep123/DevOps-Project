@@ -2,14 +2,65 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Card, CardHeader, CardContent } from '../components/common/Card';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { DashboardSkeleton } from '../components/common/Skeleton';
+import { EmptyState, ErrorBanner } from '../components/common/EmptyState';
 import { pipelineService } from '../services/pipelineService';
-import { Activity, CheckCircle, Clock, XCircle, ArrowRight, Zap, AlertCircle, RefreshCw } from 'lucide-react';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, Legend, ResponsiveContainer, BarChart, Bar, PieChart, Pie, Cell } from 'recharts';
+import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
+import {
+  Activity,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  Zap,
+  RefreshCw,
+  Bug,
+  FlaskConical,
+  TrendingUp,
+  Plus,
+  GitBranch,
+  PlaySquare,
+} from 'lucide-react';
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  Legend,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+} from 'recharts';
 import { format } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../utils/utils';
 
+export function StatusBadge({ status }) {
+  const map = {
+    success: { variant: 'success', label: 'Success', dot: true },
+    failed: { variant: 'error', label: 'Failed', dot: true },
+    cancelled: { variant: 'neutral', label: 'Cancelled', dot: false },
+    running: { variant: 'info', label: 'Running', dot: true },
+    skipped: { variant: 'neutral', label: 'Skipped', dot: false },
+  };
+  const config = map[status] || { variant: 'neutral', label: status || 'Unknown', dot: false };
+  return (
+    <Badge variant={config.variant} dot={config.dot}>
+      {config.label}
+    </Badge>
+  );
+}
+
 export default function Overview() {
+  const { user, settings } = useAuth();
+  const { resolvedTheme } = useTheme();
+  const navigate = useNavigate();
+
   const [stats, setStats] = useState({
     total_runs: 0,
     completed_runs: 0,
@@ -24,267 +75,521 @@ export default function Overview() {
   const [trendData, setTrendData] = useState([]);
   const [stageMetrics, setStageMetrics] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
+  const [mutationStats, setMutationStats] = useState({
+    total_mutations: 0,
+    valid_mutations: 0,
+    killed_mutations: 0,
+    survived_mutations: 0,
+    timeout_mutations: 0,
+    mutation_score: 0,
+  });
+  const [comparisons, setComparisons] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const navigate = useNavigate();
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  const fetchDashboardData = useCallback(async () => {
     try {
-      const [statsData, trend, metrics, recent, recs] = await Promise.all([
-        pipelineService.getDashboardStats(),
-        pipelineService.getTrendData(),
-        pipelineService.getStageMetrics(),
-        pipelineService.getRecentRuns(5),
-        pipelineService.getRecommendations(),
-      ]);
+      const [statsData, trend, metrics, recent, recs, mutStats, compHistory] =
+        await Promise.all([
+          pipelineService.getDashboardStats(),
+          pipelineService.getTrendData(),
+          pipelineService.getStageMetrics(),
+          pipelineService.getRecentRuns(5),
+          pipelineService.getRecommendations(),
+          pipelineService.getMutationStats(),
+          pipelineService.getComparisonHistory(5),
+        ]);
       setStats(statsData);
       setTrendData(trend);
       setStageMetrics(metrics);
       setRecentRuns(recent);
-      setRecommendations(recs.filter(r => !r.reviewed).slice(0, 2));
+      setRecommendations(recs);
+      setMutationStats(mutStats);
+      setComparisons(compHistory);
+      setError('');
     } catch (err) {
       setError(err.message || 'Failed to load dashboard data from backend.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    fetchDashboardData();
+  }, [fetchDashboardData]);
+
+  useEffect(() => {
+    if (!settings?.auto_refresh) return;
+    const intervalSec = Math.max(5, Number(settings.refresh_interval || 30));
+    const timer = setInterval(() => {
+      fetchDashboardData();
+    }, intervalSec * 1000);
+    return () => clearInterval(timer);
+  }, [settings?.auto_refresh, settings?.refresh_interval, fetchDashboardData]);
+
+  const handleManualRefresh = () => {
+    setRefreshing(true);
+    fetchDashboardData();
+  };
 
   if (loading) {
-    return <div className="flex items-center justify-center h-64"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-violet-600"></div></div>;
+    return <DashboardSkeleton />;
   }
 
   if (error) {
     return (
-      <div className="p-6 bg-red-50 border border-red-200 rounded-xl flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 text-red-700">
-          <AlertCircle className="w-5 h-5 shrink-0" />
-          <div>
-            <p className="font-semibold">Unable to load dashboard</p>
-            <p className="text-sm">{error}</p>
-          </div>
-        </div>
-        <Button variant="secondary" size="sm" icon={RefreshCw} onClick={loadDashboard}>
-          Retry
-        </Button>
-      </div>
+      <ErrorBanner
+        title="Unable to load dashboard"
+        message={error}
+        onRetry={() => {
+          setLoading(true);
+          fetchDashboardData();
+        }}
+      />
     );
   }
 
+  const isDark = resolvedTheme === 'dark';
+  const gridStroke = isDark ? '#1e293b' : '#e2e8f0';
+  const axisColor = isDark ? '#94a3b8' : '#64748b';
+  const tooltipStyle = {
+    backgroundColor: isDark ? '#0f172a' : '#ffffff',
+    borderColor: isDark ? '#334155' : '#e2e8f0',
+    color: isDark ? '#f8fafc' : '#0f172a',
+    borderRadius: '12px',
+    fontSize: '12px',
+    boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.15)',
+  };
+
   const statusData = [
-    { name: 'Success', value: stats.success_runs || 0, color: '#22c55e' },
-    { name: 'Failed', value: stats.failed_runs || 0, color: '#ef4444' },
+    { name: 'Success', value: stats.success_runs || 0, color: '#10b981' },
+    { name: 'Failed', value: stats.failed_runs || 0, color: '#f43f5e' },
     { name: 'Cancelled', value: stats.cancelled_runs || 0, color: '#94a3b8' },
   ];
   if ((stats.running_runs || 0) > 0) {
-    statusData.push({ name: 'Running', value: stats.running_runs, color: '#3b82f6' });
+    statusData.push({ name: 'Running', value: stats.running_runs, color: '#0ea5e9' });
   }
+  const hasStatusData = statusData.some((item) => item.value > 0);
 
-  const hasStatusData = statusData.some(item => item.value > 0);
+  const testStage = stageMetrics.find((s) => s.name.toLowerCase() === 'test');
+  const pendingRecs = recommendations.filter((r) => !r.reviewed);
+  const reviewedRecs = recommendations.filter((r) => r.reviewed);
+  const latestComparison = comparisons[0] || null;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500">
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <MetricCard title="Total Pipeline Runs" value={stats.total_runs} icon={Activity} trend={`${stats.completed_runs} completed runs`} />
-        <MetricCard title="Success Rate" value={`${Math.round(stats.success_rate)}%`} icon={CheckCircle} trend={`${stats.success_runs} successful runs`} trendPositive={stats.success_rate >= 70} />
-        <MetricCard title="Avg. Duration" value={`${Math.round(stats.avg_duration)}s`} icon={Clock} trend="Across stored pipeline runs" trendPositive />
-        <MetricCard title="Failed Runs" value={stats.failed_runs} icon={XCircle} trend={`${stats.cancelled_runs} cancelled runs`} trendPositive={stats.failed_runs === 0} />
+    <div className="space-y-6 animate-fade-in">
+      {/* Welcome / Toolbar Banner */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+            Welcome back, {user?.name || 'Engineer'}
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+            Live telemetry aggregated from your pipeline runs, test stages, mutation audits, and comparisons.
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={RefreshCw}
+            loading={refreshing}
+            onClick={handleManualRefresh}
+          >
+            Refresh
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={Plus}
+            onClick={() => navigate('/runs?new=1')}
+          >
+            Record Pipeline Run
+          </Button>
+        </div>
       </div>
 
+      {/* KPI Metrics Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <MetricCard
+          title="Total Runs"
+          value={stats.total_runs}
+          icon={Activity}
+          iconColor="text-violet-600 dark:text-violet-400 bg-violet-50 dark:bg-violet-950/60"
+          subtext={`${stats.completed_runs} completed`}
+        />
+        <MetricCard
+          title="Success Rate"
+          value={stats.total_runs > 0 ? `${Math.round(stats.success_rate)}%` : '—'}
+          icon={CheckCircle2}
+          iconColor="text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60"
+          subtext={`${stats.success_runs} passed • ${stats.failed_runs} failed`}
+          subtextTone={stats.failed_runs === 0 ? 'positive' : 'warning'}
+        />
+        <MetricCard
+          title="Avg. Duration"
+          value={stats.total_runs > 0 ? `${Math.round(stats.avg_duration)}s` : '—'}
+          icon={Clock}
+          iconColor="text-sky-600 dark:text-sky-400 bg-sky-50 dark:bg-sky-950/60"
+          subtext="Across all stored runs"
+        />
+        <MetricCard
+          title="Test Stage Avg"
+          value={testStage ? `${Math.round(testStage.avgDuration)}s` : '—'}
+          icon={FlaskConical}
+          iconColor="text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60"
+          subtext={
+            testStage
+              ? `${testStage.failureRate}% failure (${testStage.runs} runs)`
+              : 'No Test stage recorded'
+          }
+          subtextTone={testStage && testStage.failureRate > 10 ? 'warning' : 'neutral'}
+        />
+        <MetricCard
+          title="Mutation Score"
+          value={
+            mutationStats.total_mutations > 0
+              ? `${Math.round(mutationStats.mutation_score)}%`
+              : '—'
+          }
+          icon={Bug}
+          iconColor="text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60"
+          subtext={
+            mutationStats.total_mutations > 0
+              ? `${mutationStats.killed_mutations} killed • ${mutationStats.survived_mutations} survived`
+              : 'No mutation tests yet'
+          }
+        />
+        <MetricCard
+          title="Optimization ROI"
+          value={
+            latestComparison
+              ? `${Math.round(latestComparison.improvement_percentage)}%`
+              : `${pendingRecs.length}`
+          }
+          icon={TrendingUp}
+          iconColor="text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60"
+          subtext={
+            latestComparison
+              ? `${latestComparison.time_saved}s saved (${pendingRecs.length} pending tips)`
+              : `${pendingRecs.length} pending • ${reviewedRecs.length} reviewed`
+          }
+          subtextTone={latestComparison ? 'positive' : 'neutral'}
+        />
+      </div>
+
+      {/* Charts Row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Pipeline Duration Chart */}
         <Card className="lg:col-span-2">
-          <CardHeader title="Pipeline Duration Trends" subtitle="Baseline vs Optimized execution times" />
+          <CardHeader
+            title="Pipeline Duration Trends"
+            subtitle="Historical baseline vs. projected optimized duration"
+          />
           <CardContent className="h-80">
             {trendData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={trendData} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={12} tickLine={false} />
-                  <YAxis stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                  <RechartsTooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
+                <LineChart data={trendData} margin={{ top: 10, right: 20, left: 0, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={gridStroke} />
+                  <XAxis dataKey="date" stroke={axisColor} fontSize={12} tickLine={false} />
+                  <YAxis stroke={axisColor} fontSize={12} tickLine={false} axisLine={false} unit="s" />
+                  <RechartsTooltip contentStyle={tooltipStyle} />
                   <Legend />
-                  <Line type="monotone" dataKey="baseline" name="Baseline (s)" stroke="#94a3b8" strokeWidth={2} dot={{ r: 4 }} />
-                  <Line type="monotone" dataKey="optimized" name="Optimized (s)" stroke="#8b5cf6" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+                  <Line
+                    type="monotone"
+                    dataKey="baseline"
+                    name="Baseline (s)"
+                    stroke="#94a3b8"
+                    strokeWidth={2}
+                    dot={{ r: 3.5 }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="optimized"
+                    name="Optimized (s)"
+                    stroke="#8b5cf6"
+                    strokeWidth={2.5}
+                    dot={{ r: 4 }}
+                    activeDot={{ r: 6 }}
+                  />
                 </LineChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-sm text-slate-500">
-                No trend data available yet.
+              <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 dark:text-slate-400">
+                <Activity className="w-9 h-9 text-slate-300 dark:text-slate-700 mb-2" />
+                <p className="text-sm font-medium">No trend data available yet</p>
+                <p className="text-xs mt-1">Record pipeline runs to visualize duration trends.</p>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Status Breakdown */}
         <Card>
-          <CardHeader title="Pipeline Status" subtitle="Overall execution success rate" />
+          <CardHeader title="Execution Outcomes" subtitle="Status distribution across stored runs" />
           <CardContent className="h-80 flex flex-col items-center justify-center">
             {hasStatusData ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
-                  <Pie data={statusData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                  <Pie
+                    data={statusData}
+                    cx="50%"
+                    cy="46%"
+                    innerRadius={58}
+                    outerRadius={82}
+                    paddingAngle={4}
+                    dataKey="value"
+                  >
                     {statusData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <RechartsTooltip />
+                  <RechartsTooltip contentStyle={tooltipStyle} />
                   <Legend verticalAlign="bottom" height={36} />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
-              <div className="text-sm text-slate-500">No pipeline runs recorded yet.</div>
+              <div className="text-center text-slate-500 dark:text-slate-400">
+                <CheckCircle2 className="w-9 h-9 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+                <p className="text-sm font-medium">No pipeline runs recorded</p>
+              </div>
             )}
           </CardContent>
         </Card>
       </div>
 
+      {/* Charts & Insights Row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Stage Performance */}
         <Card className="lg:col-span-2">
-          <CardHeader title="Average Stage Duration" subtitle="Time spent in each pipeline stage" />
+          <CardHeader
+            title="Average Stage Duration"
+            subtitle="Stage breakdown to spotlight execution bottlenecks"
+            action={
+              <Button variant="ghost" size="xs" onClick={() => navigate('/analytics')}>
+                Stage Analytics <ArrowRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            }
+          />
           <CardContent className="h-80">
             {stageMetrics.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stageMetrics} margin={{ top: 20, right: 30, left: 20, bottom: 5 }} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                  <XAxis type="number" stroke="#64748b" fontSize={12} />
-                  <YAxis dataKey="name" type="category" width={120} stroke="#64748b" fontSize={12} tickLine={false} axisLine={false} />
-                  <RechartsTooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                  <Bar dataKey="avgDuration" name="Duration (s)" fill="#3b82f6" radius={[0, 4, 4, 0]} />
+                <BarChart
+                  data={stageMetrics}
+                  margin={{ top: 10, right: 24, left: 10, bottom: 5 }}
+                  layout="vertical"
+                >
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={gridStroke} />
+                  <XAxis type="number" stroke={axisColor} fontSize={12} unit="s" />
+                  <YAxis
+                    dataKey="name"
+                    type="category"
+                    width={130}
+                    stroke={axisColor}
+                    fontSize={12}
+                    tickLine={false}
+                    axisLine={false}
+                  />
+                  <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: isDark ? '#1e293b' : '#f8fafc' }} />
+                  <Bar dataKey="avgDuration" name="Avg Duration (s)" radius={[0, 6, 6, 0]} barSize={22}>
+                    {stageMetrics.map((entry, idx) => (
+                      <Cell
+                        key={`bar-${idx}`}
+                        fill={
+                          entry.status === 'Bottleneck'
+                            ? '#f59e0b'
+                            : entry.status === 'High Failure'
+                            ? '#f43f5e'
+                            : '#8b5cf6'
+                        }
+                      />
+                    ))}
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-full text-sm text-slate-500">
-                No stage metrics available yet.
+              <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 dark:text-slate-400">
+                <Clock className="w-9 h-9 text-slate-300 dark:text-slate-700 mb-2" />
+                <p className="text-sm font-medium">No stage metrics recorded yet</p>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* Top Recommendations */}
         <Card>
-          <CardHeader 
-            title="Top Insights" 
-            subtitle="AI-driven optimization recommendations" 
-            action={<Button variant="ghost" size="sm" onClick={() => navigate('/optimization')}>View All</Button>} 
+          <CardHeader
+            title="Optimization Insights"
+            subtitle={`${pendingRecs.length} pending review`}
+            action={
+              <Button variant="ghost" size="xs" onClick={() => navigate('/optimization')}>
+                Open Center <ArrowRight className="w-3.5 h-3.5 ml-1" />
+              </Button>
+            }
           />
-          <CardContent className="space-y-4">
-            {recommendations.map(rec => (
-              <div key={rec.id} className="p-4 rounded-lg border border-violet-100 bg-violet-50/50">
-                <div className="flex justify-between items-start mb-2">
-                  <h4 className="font-medium text-slate-800 text-sm">{rec.title}</h4>
-                  <Badge variant={rec.priority === 'Critical' ? 'error' : 'warning'}>{rec.priority}</Badge>
+          <CardContent className="space-y-3">
+            {pendingRecs.slice(0, 3).map((rec) => (
+              <div
+                key={rec.id}
+                onClick={() => navigate('/optimization')}
+                className="p-3.5 rounded-xl border border-violet-200/70 dark:border-violet-800/40 bg-violet-50/50 dark:bg-violet-950/25 hover:bg-violet-50 dark:hover:bg-violet-950/40 transition-colors cursor-pointer"
+              >
+                <div className="flex justify-between items-start gap-2 mb-1.5">
+                  <h4 className="font-semibold text-slate-900 dark:text-slate-100 text-sm leading-snug">
+                    {rec.title}
+                  </h4>
+                  <Badge
+                    variant={
+                      rec.priority === 'Critical'
+                        ? 'error'
+                        : rec.priority === 'High'
+                        ? 'warning'
+                        : 'info'
+                    }
+                  >
+                    {rec.priority}
+                  </Badge>
                 </div>
-                <p className="text-xs text-slate-600 mb-3">{rec.problem}</p>
-                <div className="flex items-center text-xs font-medium text-violet-700">
-                  <Zap className="w-3 h-3 mr-1" />
-                  Expected Benefit: {rec.benefit}
+                <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mb-2">
+                  {rec.problem}
+                </p>
+                <div className="flex items-center text-xs font-medium text-violet-700 dark:text-violet-300">
+                  <Zap className="w-3.5 h-3.5 mr-1 shrink-0" />
+                  <span className="truncate">{rec.benefit}</span>
                 </div>
               </div>
             ))}
-            {recommendations.length === 0 && (
-              <div className="text-center py-8 text-slate-500 text-sm">No new recommendations!</div>
+            {pendingRecs.length === 0 && (
+              <div className="text-center py-10 text-slate-500 dark:text-slate-400">
+                <Zap className="w-8 h-8 text-slate-300 dark:text-slate-700 mx-auto mb-2" />
+                <p className="text-sm font-medium">No pending recommendations</p>
+                <p className="text-xs mt-1 mb-3">
+                  Run the pipeline analyzer to scan current stage metrics.
+                </p>
+                <Button variant="secondary" size="xs" onClick={() => navigate('/optimization')}>
+                  Go to Optimization Center
+                </Button>
+              </div>
             )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Recent Runs Table */}
+      {/* Latest Execution History */}
       <Card>
-        <CardHeader 
-          title="Recent Pipeline Runs" 
-          action={<Button variant="secondary" size="sm" onClick={() => navigate('/runs')}>View All</Button>}
+        <CardHeader
+          title="Latest Execution History"
+          subtitle="Most recent CI/CD runs stored in backend"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => navigate('/runs')}>
+              Manage All Runs
+            </Button>
+          }
         />
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="text-xs text-slate-500 uppercase bg-slate-50 border-y border-slate-200">
-              <tr>
-                <th className="px-6 py-3">Run ID</th>
-                <th className="px-6 py-3">Workflow</th>
-                <th className="px-6 py-3">Branch</th>
-                <th className="px-6 py-3">Status</th>
-                <th className="px-6 py-3">Duration</th>
-                <th className="px-6 py-3">Date</th>
-                <th className="px-6 py-3"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentRuns.map((run) => (
-                <tr key={run.id} className="bg-white border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                  <td className="px-6 py-4 font-medium text-slate-900">{run.id}</td>
-                  <td className="px-6 py-4">{run.workflowName}</td>
-                  <td className="px-6 py-4 flex items-center gap-2">
-                    <span className="font-mono text-xs text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">{run.commitSha}</span>
-                    {run.branch}
-                  </td>
-                  <td className="px-6 py-4">
-                    <StatusBadge status={run.status} />
-                  </td>
-                  <td className="px-6 py-4">{run.duration}s</td>
-                  <td className="px-6 py-4 text-slate-500">{format(new Date(run.executionDate), 'MMM d, HH:mm')}</td>
-                  <td className="px-6 py-4 text-right">
-                    <button 
-                      onClick={() => navigate(`/runs?id=${run.id}`)}
-                      className="text-violet-600 hover:text-violet-800 font-medium text-xs flex items-center gap-1 justify-end"
-                    >
-                      View <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {recentRuns.length === 0 && (
+        {recentRuns.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="text-xs text-slate-500 dark:text-slate-400 uppercase bg-slate-50/80 dark:bg-slate-800/50 border-y border-slate-200/80 dark:border-slate-800">
                 <tr>
-                  <td colSpan="7" className="px-6 py-8 text-center text-slate-500">
-                    No pipeline runs found in database.
-                  </td>
+                  <th className="px-6 py-3 font-semibold">Run ID</th>
+                  <th className="px-6 py-3 font-semibold">Workflow</th>
+                  <th className="px-6 py-3 font-semibold">Branch & Commit</th>
+                  <th className="px-6 py-3 font-semibold">Stages</th>
+                  <th className="px-6 py-3 font-semibold">Status</th>
+                  <th className="px-6 py-3 font-semibold">Duration</th>
+                  <th className="px-6 py-3 font-semibold">Executed</th>
+                  <th className="px-6 py-3"></th>
                 </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {recentRuns.map((run) => (
+                  <tr
+                    key={run.id}
+                    onClick={() => navigate(`/runs?id=${encodeURIComponent(run.id)}`)}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
+                  >
+                    <td className="px-6 py-3.5 font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {run.id}
+                    </td>
+                    <td className="px-6 py-3.5 font-medium text-slate-800 dark:text-slate-200">
+                      {run.workflowName}
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                        <GitBranch className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate max-w-[140px]">{run.branch}</span>
+                        <span className="font-mono text-[11px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-600 dark:text-slate-400">
+                          {run.commitSha}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-3.5 text-slate-500 dark:text-slate-400">
+                      {run.stages?.length || 0} stages
+                    </td>
+                    <td className="px-6 py-3.5">
+                      <StatusBadge status={run.status} />
+                    </td>
+                    <td className="px-6 py-3.5 font-mono text-xs text-slate-700 dark:text-slate-300">
+                      {run.duration}s
+                    </td>
+                    <td className="px-6 py-3.5 text-slate-500 dark:text-slate-400 text-xs">
+                      {run.executionDate
+                        ? format(new Date(run.executionDate), 'MMM d, HH:mm')
+                        : '—'}
+                    </td>
+                    <td className="px-6 py-3.5 text-right">
+                      <span className="text-violet-600 dark:text-violet-400 font-medium text-xs inline-flex items-center gap-1">
+                        Inspect <ArrowRight className="w-3.5 h-3.5" />
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-6">
+            <EmptyState
+              icon={PlaySquare}
+              title="No pipeline runs recorded yet"
+              description="Create your first pipeline execution record to populate dashboard statistics, stage analytics, and trends."
+              action={
+                <Button variant="primary" size="sm" icon={Plus} onClick={() => navigate('/runs?new=1')}>
+                  Record Pipeline Run
+                </Button>
+              }
+            />
+          </div>
+        )}
       </Card>
     </div>
   );
 }
 
-function MetricCard({ title, value, icon: Icon, trend, trendPositive }) {
+function MetricCard({ title, value, icon: Icon, iconColor, subtext, subtextTone = 'neutral' }) {
+  const toneClass =
+    subtextTone === 'positive'
+      ? 'text-emerald-600 dark:text-emerald-400'
+      : subtextTone === 'warning'
+      ? 'text-amber-600 dark:text-amber-400'
+      : 'text-slate-500 dark:text-slate-400';
+
   return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="flex justify-between items-start">
-          <div>
-            <p className="text-sm font-medium text-slate-500">{title}</p>
-            <h4 className="text-2xl font-bold text-slate-800 mt-2">{value}</h4>
+    <Card hover>
+      <CardContent className="p-4.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
+              {title}
+            </p>
+            <h4 className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5 tracking-tight">
+              {value}
+            </h4>
           </div>
-          <div className="p-2 bg-violet-100 rounded-lg">
-            <Icon className="w-5 h-5 text-violet-600" />
+          <div className={cn('p-2 rounded-xl shrink-0', iconColor)}>
+            <Icon className="w-4 h-4" />
           </div>
         </div>
-        <div className="mt-4">
-          <span className={cn("text-xs font-medium", trendPositive ? "text-green-600" : "text-amber-600")}>
-            {trend}
-          </span>
-        </div>
+        <p className={cn('text-[11px] font-medium mt-3 truncate', toneClass)}>{subtext}</p>
       </CardContent>
     </Card>
   );
-}
-
-export function StatusBadge({ status }) {
-  const map = {
-    success: { variant: 'success', label: 'Success' },
-    failed: { variant: 'error', label: 'Failed' },
-    cancelled: { variant: 'neutral', label: 'Cancelled' },
-    running: { variant: 'info', label: 'Running' },
-    skipped: { variant: 'neutral', label: 'Skipped' },
-  };
-  const config = map[status] || { variant: 'neutral', label: status || 'Unknown' };
-  return <Badge variant={config.variant}>{config.label}</Badge>;
 }

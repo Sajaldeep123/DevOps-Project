@@ -98,3 +98,11 @@ def get_history(limit: int = 20) -> list[dict]:
         .all()
     )
     return [record.to_dict() for record in records]
+
+
+def delete_comparison(comp_id: int) -> None:
+    record = db.session.get(OptimizationComparison, comp_id)
+    if not record:
+        raise APIError(f"Comparison {comp_id} not found.", 404)
+    db.session.delete(record)
+    db.session.commit()

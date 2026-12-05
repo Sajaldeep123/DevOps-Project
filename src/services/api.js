@@ -1,11 +1,42 @@
 const DEFAULT_API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
 
+const AUTH_TOKEN_KEY = 'devops_auth_token';
+const API_URL_KEY = 'devops_api_url';
+
+export function getAuthToken() {
+  return localStorage.getItem(AUTH_TOKEN_KEY);
+}
+
+export function setAuthToken(token) {
+  if (token) {
+    localStorage.setItem(AUTH_TOKEN_KEY, token);
+  }
+}
+
+export function clearAuthToken() {
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+}
+
 export function getApiBaseUrl() {
-  const stored = localStorage.getItem('devops_api_url');
+  const stored = localStorage.getItem(API_URL_KEY);
   if (stored && (stored.startsWith('http://') || stored.startsWith('https://'))) {
     return stored.replace(/\/+$/, '');
   }
+  return DEFAULT_API_BASE_URL.replace(/\/+$/, '');
+}
+
+export function setApiBaseUrl(url) {
+  const cleaned = String(url || '').trim().replace(/\/+$/, '');
+  if (cleaned && (cleaned.startsWith('http://') || cleaned.startsWith('https://'))) {
+    localStorage.setItem(API_URL_KEY, cleaned);
+  } else {
+    localStorage.removeItem(API_URL_KEY);
+  }
+}
+
+export function resetApiBaseUrl() {
+  localStorage.removeItem(API_URL_KEY);
   return DEFAULT_API_BASE_URL.replace(/\/+$/, '');
 }
 
@@ -15,16 +46,20 @@ export async function apiRequest(path, options = {}) {
   const url = `${baseUrl}${normalizedPath}`;
 
   const controller = new AbortController();
-  const timeoutMs = options.timeoutMs ?? 10000;
+  const timeoutMs = options.timeoutMs ?? 12000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const token = options.token !== undefined ? options.token : getAuthToken();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers || {}),
+  };
 
   try {
     const response = await fetch(url, {
       method: options.method || 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
+      headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
       signal: controller.signal,
     });
@@ -42,13 +77,26 @@ export async function apiRequest(path, options = {}) {
       const err = new Error(errorMsg);
       err.status = response.status;
       err.data = data;
+
+      if (
+        response.status === 401 &&
+        !normalizedPath.startsWith('/auth/login') &&
+        !normalizedPath.startsWith('/auth/register')
+      ) {
+        clearAuthToken();
+        window.dispatchEvent(new CustomEvent('auth:unauthorized', { detail: errorMsg }));
+      }
+
       throw err;
     }
 
     return data;
   } catch (err) {
     if (err.name === 'AbortError') {
-      throw new Error('Request timed out while connecting to backend API.');
+      throw new Error('Request timed out while connecting to the backend API.');
+    }
+    if (err instanceof TypeError && err.message === 'Failed to fetch') {
+      throw new Error('Unable to connect to the backend server. Please verify it is running.');
     }
     throw err;
   } finally {

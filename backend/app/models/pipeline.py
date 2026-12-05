@@ -25,6 +25,7 @@ class PipelineRun(db.Model):
     trigger_type = db.Column(db.String(50), nullable=False, default="push")
     execution_date = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
     failure_message = db.Column(db.Text, nullable=True)
+    execution_logs = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
 
     stages = db.relationship(
@@ -53,6 +54,7 @@ class PipelineRun(db.Model):
             "trigger_type": self.trigger_type,
             "execution_date": format_iso(self.execution_date),
             "failure_message": self.failure_message,
+            "execution_logs": self.execution_logs,
             "created_at": format_iso(self.created_at),
         }
         if include_stages:

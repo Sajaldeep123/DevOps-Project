@@ -7,6 +7,21 @@ CREATE DATABASE IF NOT EXISTS devops_optimizer
 
 USE devops_optimizer;
 
+CREATE TABLE IF NOT EXISTS users (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(80) NOT NULL DEFAULT 'DevOps Engineer',
+    organization VARCHAR(120) NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    token_version INT NOT NULL DEFAULT 1,
+    last_login_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS pipeline_runs (
     id INT AUTO_INCREMENT PRIMARY KEY,
     run_id VARCHAR(64) NOT NULL UNIQUE,
@@ -18,6 +33,7 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
     trigger_type VARCHAR(50) NOT NULL DEFAULT 'push',
     execution_date DATETIME NOT NULL,
     failure_message TEXT NULL,
+    execution_logs TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_pipeline_runs_run_id (run_id),
     INDEX idx_pipeline_runs_workflow (workflow_name),
@@ -98,9 +114,14 @@ CREATE TABLE IF NOT EXISTS optimization_comparisons (
 
 CREATE TABLE IF NOT EXISTS app_settings (
     id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL UNIQUE,
     api_base_url VARCHAR(255) NOT NULL DEFAULT 'http://localhost:5000/api',
     theme VARCHAR(30) NOT NULL DEFAULT 'system',
     auto_refresh BOOLEAN NOT NULL DEFAULT FALSE,
     refresh_interval INT NOT NULL DEFAULT 30,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_app_settings_user_id (user_id),
+    CONSTRAINT fk_app_settings_user
+        FOREIGN KEY (user_id) REFERENCES users(id)
+        ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

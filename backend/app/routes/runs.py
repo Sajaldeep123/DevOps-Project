@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import uuid
 from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
+from app.auth_utils import require_auth
 from app.errors import APIError
 from app.extensions import db
 from app.models.metrics import PipelineMetric
@@ -97,6 +98,7 @@ def _record_pipeline_metrics_snapshot(run: PipelineRun) -> None:
 
 
 @runs_bp.get("")
+@require_auth
 def list_runs():
     query = PipelineRun.query
 
@@ -121,12 +123,14 @@ def list_runs():
 
 
 @runs_bp.get("/<identifier>")
+@require_auth
 def get_run(identifier: str):
     run = _find_run_or_404(identifier)
     return jsonify(run.to_dict(include_stages=True)), 200
 
 
 @runs_bp.post("")
+@require_auth
 def create_run():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -176,6 +180,9 @@ def create_run():
     failure_message = data.get("failure_message")
     if failure_message is not None:
         failure_message = str(failure_message).strip() or None
+    execution_logs = data.get("execution_logs")
+    if execution_logs is not None:
+        execution_logs = str(execution_logs).strip() or None
 
     run = PipelineRun(
         run_id=run_id,
@@ -187,6 +194,7 @@ def create_run():
         trigger_type=trigger_type,
         execution_date=execution_date,
         failure_message=failure_message,
+        execution_logs=execution_logs,
     )
     for stage_item in stages_payload:
         run.stages.append(PipelineStage(**stage_item))
@@ -200,6 +208,7 @@ def create_run():
 
 
 @runs_bp.put("/<identifier>")
+@require_auth
 def update_run(identifier: str):
     run = _find_run_or_404(identifier)
     data = request.get_json(silent=True)
@@ -251,6 +260,10 @@ def update_run(identifier: str):
         msg = data["failure_message"]
         run.failure_message = str(msg).strip() if msg else None
 
+    if "execution_logs" in data:
+        logs = data["execution_logs"]
+        run.execution_logs = str(logs).strip() if logs else None
+
     if "stages" in data:
         stages_payload = _validate_stages_payload(data["stages"])
         run.stages.clear()
@@ -262,6 +275,7 @@ def update_run(identifier: str):
 
 
 @runs_bp.delete("/<identifier>")
+@require_auth
 def delete_run(identifier: str):
     run = _find_run_or_404(identifier)
     deleted_info = {"id": run.id, "run_id": run.run_id}

@@ -14,6 +14,8 @@ function mapRun(run) {
     triggerType: run.trigger_type,
     executionDate: run.execution_date,
     failureMessage: run.failure_message,
+    executionLogs: run.execution_logs,
+    createdAt: run.created_at,
     stages: (run.stages || []).map((stage) => ({
       id: stage.id,
       name: stage.stage_name,
@@ -178,6 +180,10 @@ export const pipelineService = {
     return mapMutation(res);
   },
 
+  deleteMutationTest: async (dbId) => {
+    return apiRequest(`/mutation/${dbId}`, { method: 'DELETE' });
+  },
+
   getMutationStats: async () => {
     return apiRequest('/mutation/stats');
   },
@@ -193,6 +199,10 @@ export const pipelineService = {
   getComparisonHistory: async (limit = 20) => {
     const res = await apiRequest(`/comparison/history?limit=${limit}`);
     return res.history || [];
+  },
+
+  deleteComparison: async (id) => {
+    return apiRequest(`/comparison/history/${id}`, { method: 'DELETE' });
   },
 
   // Settings & Health
